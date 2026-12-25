@@ -1,0 +1,22 @@
+{
+  "name": "玄應 | THE HIDDEN",
+  "short_name": "玄應",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f1e8",
+  "theme_color": "#49685b",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+  "description": "THE HIDDEN — 觀玄知變・靈應萬象。個人東方術數研究工具入口。"
+}
