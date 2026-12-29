@@ -54,8 +54,8 @@ async function callAdmin(payload){
  const {data:{session}}=await sb.auth.getSession();
  if(!session)throw new Error("登入已失效，請重新登入。");
  const response=await fetch(SUPABASE_URL+"/functions/v1/member-admin",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token,"apikey":SUPABASE_PUBLISHABLE_KEY},body:JSON.stringify(payload)});
- const data=await response.json().catch(()=>({error:"伺服器回應格式錯誤"}));
- if(!response.ok)throw new Error(data.error||"操作失敗");
+ const data=await response.json().catch(()=>({error:"伺服器沒有回傳有效 JSON。請檢查 Edge Function 是否成功部署。"}));
+ if(!response.ok)throw new Error(data.error||data.message||`操作失敗（HTTP ${response.status}）`);
  return data;
 }
 $("loginBtn").onclick=async()=>{
@@ -67,7 +67,16 @@ $("loginBtn").onclick=async()=>{
 $("logoutBtn").onclick=async()=>{await sb.auth.signOut();currentUser=null;$("adminPanel").classList.add("hidden");$("loginPanel").classList.remove("hidden");$("result").classList.add("hidden");};
 $("searchBtn").onclick=async()=>{
  const btn=$("searchBtn");setBusy(btn,true);
- try{const data=await callAdmin({action:"search",email:$("memberEmail").value.trim()});selectedEmail=data.member.email;$("memberEmailText").textContent=data.member.email;
+ try{
+ const data=await callAdmin({action:"search",email:$("memberEmail").value.trim()});
+ // Validate the response explicitly so an older/mismatched Edge Function version
+ // produces a useful message instead of "Cannot read properties of undefined (reading 'email')".
+ const member=data?.member;
+ if(!member || typeof member.email!=="string" || !member.email){
+   const detail=data?.error || data?.message || "伺服器回應缺少 member.email。請確認已部署最新版 member-admin Edge Function，並檢查其回應格式。";
+   throw new Error(detail);
+ }
+ selectedEmail=member.email;$("memberEmailText").textContent=member.email;
  const e=data.entitlement||{};$("planText").textContent=e.plan==="premium"?"Premium VIP":"Free";$("planText").className="pill"+(e.plan==="premium"?" vip":"");
  $("statusText").textContent=e.status==="active"?"有效":"停用";$("expiryText").textContent=e.expires_at?new Date(e.expires_at).toLocaleString("zh-TW"):"永久／未設定";
  $("expiryInput").value=e.expires_at?new Date(e.expires_at).toISOString().slice(0,10):"";
