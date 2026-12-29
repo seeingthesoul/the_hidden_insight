@@ -55,7 +55,11 @@ async function callAdmin(payload){
  if(!session)throw new Error("登入已失效，請重新登入。");
  const response=await fetch(SUPABASE_URL+"/functions/v1/member-admin",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token,"apikey":SUPABASE_PUBLISHABLE_KEY},body:JSON.stringify(payload)});
  const data=await response.json().catch(()=>({error:"伺服器沒有回傳有效 JSON。請檢查 Edge Function 是否成功部署。"}));
- if(!response.ok)throw new Error(data.error||data.message||`操作失敗（HTTP ${response.status}）`);
+ if(!response.ok){
+   const d=data?.diagnostic;
+   const extra=d?[d.code,d.message,d.details,d.hint].filter(Boolean).join(" | "):"";
+   throw new Error([data.error||data.message||`操作失敗（HTTP ${response.status}）`,extra].filter(Boolean).join("："));
+ }
  return data;
 }
 $("loginBtn").onclick=async()=>{
