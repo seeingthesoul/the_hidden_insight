@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f7f5ef"><title>玄應｜會員權限管理</title>
+<style>
+:root{--ink:#46564c;--muted:#718075;--paper:#f7f5ef;--line:rgba(91,105,94,.2);--gold:#a58f6d;--green:#526e5d}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC","PingFang TC",sans-serif}
+main{width:min(100% - 32px,680px);margin:36px auto}.brand{font-size:11px;letter-spacing:.2em;color:var(--muted)}h1{font-family:"Noto Serif TC",serif;font-weight:500;letter-spacing:.12em;margin:10px 0 5px}.sub{font-size:12px;color:var(--muted);line-height:1.8}
+.panel{background:#fffefa;border:1px solid var(--line);border-radius:18px;padding:20px;margin-top:18px;box-shadow:0 8px 24px rgba(63,91,77,.05)}
+label{display:block;font-size:12px;margin:14px 0 6px;color:var(--muted)}input{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:white;color:var(--ink);font-size:15px}
+button{border:1px solid var(--line);border-radius:10px;padding:11px 15px;background:#eef1eb;color:var(--ink);font-size:13px;cursor:pointer}button.primary{background:var(--green);color:white;border-color:var(--green)}button.danger{background:#f6eeea;color:#8a5145}button:disabled{opacity:.5;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}.row:last-child{border-bottom:0}.pill{border-radius:999px;padding:4px 9px;background:#e9efe8;font-size:11px}.pill.vip{background:#eee8da;color:#816b43}.notice{font-size:12px;line-height:1.7;color:var(--muted);margin-top:12px}.error{color:#a04436}.success{color:#3f7658}.hidden{display:none}.top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+</style>
+</head>
+<body><main>
+<div class="brand">THE HIDDEN · ADMINISTRATION</div><h1>會員權限管理</h1>
+<div class="sub">玄應平台管理中心。只管理會員等級及授權，不提供查看私人命盤內容的功能。</div>
+
+<section class="panel" id="loginPanel">
+<strong>管理員登入</strong>
+<label for="email">管理員 Email</label><input id="email" type="email" autocomplete="username" placeholder="輸入你的玄應登入 Email">
+<label for="password">密碼</label><input id="password" type="password" autocomplete="current-password" placeholder="Supabase 登入密碼">
+<div class="actions"><button class="primary" id="loginBtn">登入管理中心</button></div>
+<div class="notice" id="loginMsg">請使用已被指定為平台管理員的玄應帳戶登入。</div>
+</section>
+
+<section class="panel hidden" id="adminPanel">
+<div class="top"><strong>會員權益</strong><button id="logoutBtn">登出</button></div>
+<label for="memberEmail">會員 Email（精確查找）</label><input id="memberEmail" type="email" placeholder="member@example.com">
+<div class="actions"><button class="primary" id="searchBtn">搜尋會員</button></div>
+<div id="result" class="hidden">
+<div class="row"><span>會員 Email</span><strong id="memberEmailText"></strong></div>
+<div class="row"><span>會員等級</span><span id="planText" class="pill"></span></div>
+<div class="row"><span>權益狀態</span><strong id="statusText"></strong></div>
+<div class="row"><span>到期日期</span><strong id="expiryText"></strong></div>
+<label for="expiryInput">Premium 到期日（留空代表永久）</label><input id="expiryInput" type="date">
+<div class="actions"><button class="primary" id="grantBtn">授予 Premium VIP</button><button class="danger" id="revokeBtn">取消 VIP（恢復 Free）</button></div>
+</div>
+<div class="notice" id="adminMsg">輸入會員完整 Email 後搜尋。授予 VIP 時，到期日留空即為永久；設定日期則到該日結束。</div>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SUPABASE_URL="https://onwdgvtfcduxbwkykqzg.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY="sb_publishable_JHFxydmKtJxEvQZsUiLbiA_v1ndPJb-";
+const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+const $=id=>document.getElementById(id);
+let selectedEmail="";
+let currentUser=null;
+function message(id,text,kind=""){const el=$(id);el.textContent=text;el.className="notice "+kind;}
+function setBusy(button,busy,label){button.disabled=busy;if(busy)button.dataset.old=button.textContent;button.textContent=busy?"處理中…":(button.dataset.old||label);}
+async function callAdmin(payload){
+ const {data:{session}}=await sb.auth.getSession();
+ if(!session)throw new Error("登入已失效，請重新登入。");
+ const response=await fetch(SUPABASE_URL+"/functions/v1/member-admin",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token,"apikey":SUPABASE_PUBLISHABLE_KEY},body:JSON.stringify(payload)});
+ const data=await response.json().catch(()=>({error:"伺服器回應格式錯誤"}));
+ if(!response.ok)throw new Error(data.error||"操作失敗");
+ return data;
+}
+$("loginBtn").onclick=async()=>{
+ const btn=$("loginBtn");setBusy(btn,true);
+ try{const {data,error}=await sb.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});if(error)throw error;currentUser=data.user;$("loginPanel").classList.add("hidden");$("adminPanel").classList.remove("hidden");message("adminMsg","已登入。請輸入會員 Email 搜尋。","success");}
+ catch(e){message("loginMsg",e.message||"登入失敗","error");}
+ finally{setBusy(btn,false,"登入管理中心");}
+};
+$("logoutBtn").onclick=async()=>{await sb.auth.signOut();currentUser=null;$("adminPanel").classList.add("hidden");$("loginPanel").classList.remove("hidden");$("result").classList.add("hidden");};
+$("searchBtn").onclick=async()=>{
+ const btn=$("searchBtn");setBusy(btn,true);
+ try{const data=await callAdmin({action:"search",email:$("memberEmail").value.trim()});selectedEmail=data.member.email;$("memberEmailText").textContent=data.member.email;
+ const e=data.entitlement||{};$("planText").textContent=e.plan==="premium"?"Premium VIP":"Free";$("planText").className="pill"+(e.plan==="premium"?" vip":"");
+ $("statusText").textContent=e.status==="active"?"有效":"停用";$("expiryText").textContent=e.expires_at?new Date(e.expires_at).toLocaleString("zh-TW"):"永久／未設定";
+ $("expiryInput").value=e.expires_at?new Date(e.expires_at).toISOString().slice(0,10):"";
+ $("result").classList.remove("hidden");message("adminMsg","已找到會員。","success");}
+ catch(e){$("result").classList.add("hidden");message("adminMsg",e.message,"error");}
+ finally{setBusy(btn,false,"搜尋會員");}
+};
+$("grantBtn").onclick=async()=>{
+ if(!selectedEmail)return;const btn=$("grantBtn");setBusy(btn,true);
+ try{const date=$("expiryInput").value;let expires_at=null;if(date)expires_at=new Date(date+"T23:59:59+08:00").toISOString();
+ const data=await callAdmin({action:"grant",email:selectedEmail,expires_at});$("planText").textContent="Premium VIP";$("planText").className="pill vip";$("statusText").textContent="有效";$("expiryText").textContent=data.entitlement.expires_at?new Date(data.entitlement.expires_at).toLocaleString("zh-TW"):"永久";message("adminMsg",data.message,"success");}
+ catch(e){message("adminMsg",e.message,"error");}
+ finally{setBusy(btn,false,"授予 Premium VIP");}
+};
+$("revokeBtn").onclick=async()=>{
+ if(!selectedEmail||!confirm("確定取消這位會員的 Premium VIP，並恢復 Free？"))return;const btn=$("revokeBtn");setBusy(btn,true);
+ try{const data=await callAdmin({action:"revoke",email:selectedEmail});$("planText").textContent="Free";$("planText").className="pill";$("statusText").textContent="有效";$("expiryText").textContent="—";$("expiryInput").value="";message("adminMsg",data.message,"success");}
+ catch(e){message("adminMsg",e.message,"error");}
+ finally{setBusy(btn,false,"取消 VIP（恢復 Free）");}
+};
+(async()=>{const {data:{session}}=await sb.auth.getSession();if(session){const {data:{user}}=await sb.auth.getUser();if(user){$("loginPanel").classList.add("hidden");$("adminPanel").classList.remove("hidden");}}})();
+</script>
+</body></html>
