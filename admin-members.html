@@ -10,7 +10,7 @@ main{width:min(100% - 32px,680px);margin:36px auto}.brand{font-size:11px;letter-
 .panel{background:#fffefa;border:1px solid var(--line);border-radius:18px;padding:20px;margin-top:18px;box-shadow:0 8px 24px rgba(63,91,77,.05)}
 label{display:block;font-size:12px;margin:14px 0 6px;color:var(--muted)}input{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:white;color:var(--ink);font-size:15px}
 button{border:1px solid var(--line);border-radius:10px;padding:11px 15px;background:#eef1eb;color:var(--ink);font-size:13px;cursor:pointer}button.primary{background:var(--green);color:white;border-color:var(--green)}button.danger{background:#f6eeea;color:#8a5145}button:disabled{opacity:.5;cursor:not-allowed}
-.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}.row:last-child{border-bottom:0}.pill{border-radius:999px;padding:4px 9px;background:#e9efe8;font-size:11px}.pill.vip{background:#eee8da;color:#816b43}.notice{font-size:12px;line-height:1.7;color:var(--muted);margin-top:12px}.error{color:#a04436}.success{color:#3f7658}.hidden{display:none}.top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}.row:last-child{border-bottom:0}.pill{border-radius:999px;padding:4px 9px;background:#e9efe8;font-size:11px}.pill.vip{background:#eee8da;color:#816b43}.notice{font-size:12px;line-height:1.7;color:var(--muted);margin-top:12px}.error{color:#a04436}.success{color:#3f7658}.hidden{display:none}.top{display:flex;align-items:center;justify-content:space-between;gap:10px}.overview{margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}.overview-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.stat{background:#f4f5ef;border:1px solid var(--line);border-radius:12px;padding:12px}.stat small{display:block;color:var(--muted);font-size:11px}.stat strong{display:block;font-size:22px;margin-top:3px}.filters{display:flex;gap:8px;margin:12px 0}.filters input{flex:1;min-width:120px}.filters select{border:1px solid var(--line);border-radius:10px;padding:0 10px;background:white;color:var(--ink)}.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px}table{width:100%;border-collapse:collapse;min-width:560px;background:#fff}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font-size:12px}th{background:#f5f5ef;color:var(--muted);font-weight:600}tr:last-child td{border-bottom:0}.pill.free{background:#e9efe8;color:#526e5d}.pill.expired{background:#f6eeea;color:#945b4e}.empty{text-align:center;color:var(--muted);padding:18px;font-size:12px}@media(max-width:520px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:1/-1}}
 </style>
 </head>
 <body><main>
@@ -37,6 +37,17 @@ button{border:1px solid var(--line);border-radius:10px;padding:11px 15px;backgro
 <label for="expiryInput">Premium 到期日（留空代表永久）</label><input id="expiryInput" type="date">
 <div class="actions"><button class="primary" id="grantBtn">授予 Premium VIP</button><button class="danger" id="revokeBtn">取消 VIP（恢復 Free）</button></div>
 </div>
+<div class="overview">
+  <div class="overview-head"><strong>所有會員總覽</strong><button id="refreshMembersBtn">重新整理</button></div>
+  <div class="stats">
+    <div class="stat"><small>會員總數</small><strong id="totalCount">—</strong></div>
+    <div class="stat"><small>Free 會員</small><strong id="freeCount">—</strong></div>
+    <div class="stat"><small>Premium VIP</small><strong id="premiumCount">—</strong></div>
+  </div>
+  <div class="filters"><input id="listSearch" type="search" placeholder="搜尋 Email"><select id="planFilter" aria-label="會員等級篩選"><option value="all">全部會員</option><option value="premium">Premium VIP</option><option value="free">Free</option></select></div>
+  <div class="table-wrap"><table><thead><tr><th>會員 Email</th><th>會員等級</th><th>權益狀態</th><th>到期日期</th></tr></thead><tbody id="memberRows"><tr><td colspan="4" class="empty">按「重新整理」載入會員。</td></tr></tbody></table></div>
+  <div class="notice" id="listMsg">只顯示會員 Email、等級及權益狀態，不讀取命盤或占卜內容。</div>
+</div>
 <div class="notice" id="adminMsg">輸入會員完整 Email 後搜尋。授予 VIP 時，到期日留空即為永久；設定日期則到該日結束。</div>
 </section>
 </main>
@@ -62,9 +73,28 @@ async function callAdmin(payload){
  }
  return data;
 }
+let allMembers=[];
+function activePremium(m){const e=m.entitlement||{};return e.plan==="premium"&&e.status==="active"&&(!e.expires_at||new Date(e.expires_at).getTime()>Date.now());}
+function fmtDate(v){return v?new Date(v).toLocaleDateString("zh-TW") : "永久／未設定";}
+function renderMembers(){
+ const q=$("listSearch").value.trim().toLowerCase(),f=$("planFilter").value;
+ const filtered=allMembers.filter(m=>{const premium=activePremium(m);return (!q||(m.email||"").toLowerCase().includes(q))&&(f==="all"||(f==="premium"?premium:!premium));});
+ const body=$("memberRows");body.replaceChildren();
+ if(!filtered.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=4;td.className="empty";td.textContent="沒有符合條件的會員。";tr.append(td);body.append(tr);return;}
+ for(const m of filtered){const e=m.entitlement||{},premium=activePremium(m),expired=e.plan==="premium"&&e.status==="active"&&e.expires_at&&new Date(e.expires_at).getTime()<=Date.now();const tr=document.createElement("tr");
+  const email=document.createElement("td");email.textContent=m.email||"（沒有 Email）";
+  const plan=document.createElement("td"),pill=document.createElement("span");pill.className="pill "+(premium?"vip":expired?"expired":"free");pill.textContent=premium?"Premium VIP":expired?"Free（已到期）":"Free";plan.append(pill);
+  const status=document.createElement("td");status.textContent=e.status==="inactive"?"停用":"有效";
+  const expiry=document.createElement("td");expiry.textContent=premium?fmtDate(e.expires_at):"—";
+  tr.append(email,plan,status,expiry);body.append(tr);
+ }
+}
+async function loadMembers(){const btn=$("refreshMembersBtn");setBusy(btn,true);message("listMsg","正在讀取會員名單…");try{const data=await callAdmin({action:"list"});if(!Array.isArray(data.members))throw new Error(data.error||"伺服器回應缺少會員清單。");allMembers=data.members;const premium=allMembers.filter(activePremium).length;$("totalCount").textContent=allMembers.length;$("premiumCount").textContent=premium;$("freeCount").textContent=allMembers.length-premium;renderMembers();message("listMsg","已更新會員名單。共 "+allMembers.length+" 位會員。","success");}catch(e){message("listMsg",e.message||"讀取會員名單失敗。","error");}finally{setBusy(btn,false,"重新整理");}}
+$("refreshMembersBtn").onclick=loadMembers;$("listSearch").oninput=renderMembers;$("planFilter").onchange=renderMembers;
+
 $("loginBtn").onclick=async()=>{
  const btn=$("loginBtn");setBusy(btn,true);
- try{const {data,error}=await sb.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});if(error)throw error;currentUser=data.user;$("loginPanel").classList.add("hidden");$("adminPanel").classList.remove("hidden");message("adminMsg","已登入。請輸入會員 Email 搜尋。","success");}
+ try{const {data,error}=await sb.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});if(error)throw error;currentUser=data.user;$("loginPanel").classList.add("hidden");$("adminPanel").classList.remove("hidden");message("adminMsg","已登入。請輸入會員 Email 搜尋。","success");await loadMembers();}
  catch(e){message("loginMsg",e.message||"登入失敗","error");}
  finally{setBusy(btn,false,"登入管理中心");}
 };
@@ -91,16 +121,16 @@ $("searchBtn").onclick=async()=>{
 $("grantBtn").onclick=async()=>{
  if(!selectedEmail)return;const btn=$("grantBtn");setBusy(btn,true);
  try{const date=$("expiryInput").value;let expires_at=null;if(date)expires_at=new Date(date+"T23:59:59+08:00").toISOString();
- const data=await callAdmin({action:"grant",email:selectedEmail,expires_at});$("planText").textContent="Premium VIP";$("planText").className="pill vip";$("statusText").textContent="有效";$("expiryText").textContent=data.entitlement.expires_at?new Date(data.entitlement.expires_at).toLocaleString("zh-TW"):"永久";message("adminMsg",data.message,"success");}
+ const data=await callAdmin({action:"grant",email:selectedEmail,expires_at});$("planText").textContent="Premium VIP";$("planText").className="pill vip";$("statusText").textContent="有效";$("expiryText").textContent=data.entitlement.expires_at?new Date(data.entitlement.expires_at).toLocaleString("zh-TW"):"永久";message("adminMsg",data.message,"success");await loadMembers();}
  catch(e){message("adminMsg",e.message,"error");}
  finally{setBusy(btn,false,"授予 Premium VIP");}
 };
 $("revokeBtn").onclick=async()=>{
  if(!selectedEmail||!confirm("確定取消這位會員的 Premium VIP，並恢復 Free？"))return;const btn=$("revokeBtn");setBusy(btn,true);
- try{const data=await callAdmin({action:"revoke",email:selectedEmail});$("planText").textContent="Free";$("planText").className="pill";$("statusText").textContent="有效";$("expiryText").textContent="—";$("expiryInput").value="";message("adminMsg",data.message,"success");}
+ try{const data=await callAdmin({action:"revoke",email:selectedEmail});$("planText").textContent="Free";$("planText").className="pill";$("statusText").textContent="有效";$("expiryText").textContent="—";$("expiryInput").value="";message("adminMsg",data.message,"success");await loadMembers();}
  catch(e){message("adminMsg",e.message,"error");}
  finally{setBusy(btn,false,"取消 VIP（恢復 Free）");}
 };
-(async()=>{const {data:{session}}=await sb.auth.getSession();if(session){const {data:{user}}=await sb.auth.getUser();if(user){$("loginPanel").classList.add("hidden");$("adminPanel").classList.remove("hidden");}}})();
+(async()=>{const {data:{session}}=await sb.auth.getSession();if(session){const {data:{user}}=await sb.auth.getUser();if(user){$("loginPanel").classList.add("hidden");$("adminPanel").classList.remove("hidden");await loadMembers();}}})();
 </script>
 </body></html>
